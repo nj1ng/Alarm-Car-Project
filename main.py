@@ -1,94 +1,83 @@
-# main.py - Master State Machine for Runaway Alarm Clock
+# Updated segment for main.py 
 import time
+import random
 
-# Import our simulated hardware drivers
 from drivers_alarm import MockRTC, MockAudio
 from drivers_navigation import MockDistanceSensor, MockMotors
+from drivers_puzzle import MockKeypadMatrix # <-- NEW
 
-# Import our logic managers
 from alarm_manager import AlarmManager
 from navigation_manager import NavigationManager
+from puzzle_manager import MemorySequencePuzzle, QuickMathPuzzle, ProgressiveSimonSays# <-- NEW
 
-# Define our clear system states
 STATE_IDLE = "IDLE"
 STATE_RUNAWAY = "RUNAWAY"
 STATE_DEACTIVATING = "DEACTIVATING"
 
 class RunawayAlarmClock:
     def __init__(self):
-        # 1. Initialize all simulated hardware components
         self.rtc = MockRTC()
         self.audio = MockAudio()
         self.sensor = MockDistanceSensor()
         self.motors = MockMotors()
+        self.keypad = MockKeypadMatrix() # <-- NEW
 
-        # 2. Initialize our logic managers, feeding them the hardware
         self.alarm_sys = AlarmManager(self.rtc, self.audio)
         self.nav_sys = NavigationManager(self.motors, self.sensor)
 
-        # 3. Set the starting state
+        # Build an expandable pool of active puzzles
+        self.puzzle_pool = [
+            MemorySequencePuzzle(self.keypad),
+            QuickMathPuzzle(self.keypad)
+        ]
+
         self.current_state = STATE_IDLE
-        
-        # A simple countdown timer to simulate someone catching the clock 
-        # after a few seconds of runaway chaos.
         self.capture_simulation_counter = 0 
 
     def run(self):
         print(f"\n--- [SYSTEM START] Clock Booted into {self.current_state} State ---")
         
         while True:
-            # ==========================================
-            # STATE 1: IDLE MODE (Waiting for Morning)
-            # ==========================================
             if self.current_state == STATE_IDLE:
-                # Poll the clock to see if it's time to trigger
                 is_time_to_wake_up = self.alarm_sys.check_alarm()
-                
                 if is_time_to_wake_up:
                     self.current_state = STATE_RUNAWAY
                     print(f"\n>>> [STATE TRANSITION] Changing State to: {self.current_state} <<<")
-                
-                time.sleep(1) # Check time every second
+                time.sleep(1)
 
-            # ==========================================
-            # STATE 2: RUNAWAY MODE (Escaping & Screaming)
-            # ==========================================
             elif self.current_state == STATE_RUNAWAY:
                 print(f"\n--- [RUNAWAY TICK] ---")
-                
-                # A. Keep blasting the siren over the audio amp
                 self.alarm_sys.play_alarm_sound()
-                
-                # B. Run the obstacle avoidance navigation loops
                 self.nav_sys.navigate()
                 
-                # Simulate moving closer to obstacles if we didn't just dodge one
-                # (This forces the simulation to show wall avoidance while running)
                 if self.sensor.get_distance_cm() > 20:
                     self.sensor.simulate_wall_approach(step_amount=20)
 
-                # C. Fake tracking to simulate the user trying to catch it
                 self.capture_simulation_counter += 1
-                if self.capture_simulation_counter >= 5:
+                if self.capture_simulation_counter >= 3: # Swapped to 3 ticks for quicker local testing
                     self.current_state = STATE_DEACTIVATING
-                    print(f"\n>>> [STATE TRANSITION] Clock has been caught! Changing State to: {self.current_state} <<<")
-                
+                    print(f"\n>>> [STATE TRANSITION] Clock caught! Changing State to: {self.current_state} <<<")
                 time.sleep(0.5)
 
             # ==========================================
-            # STATE 3: DEACTIVATION MODE (The Puzzle Solver)
+            # UPDATED STATE 3: INTERACTIVE MULTI-PUZZLE
             # ==========================================
             elif self.current_state == STATE_DEACTIVATING:
-                print("\n[SYSTEM] Clock is held by user. Disengaging wheels.")
                 self.motors.stop()
                 
-                print("\n=======================================================")
-                print("   [PUZZLE MODE] Enter code via keypad or mobile app!")
-                print("=======================================================")
-                print("[SIMULATION] Pretending user solved the puzzle...")
-                time.sleep(1.5)
+                # Pick a random puzzle from our architecture pool!
+                selected_puzzle = random.choice(self.puzzle_pool)
+                print(f"\n[SYSTEM] Loading Random Challenge... Selected: {selected_puzzle.name}")
                 
-                # Reset the system back to idle
+                # Loop until the puzzle is verified as completely solved
+                solved = False
+                while not solved:
+                    solved = selected_puzzle.play()
+                    if not solved:
+                        print("[SYSTEM] Penalty! Keep trying or alarm resumes.")
+                        time.sleep(1)
+                
+                # Reset clock back to normal morning standby parameters
                 self.alarm_sys.is_alarm_ringing = False
                 self.capture_simulation_counter = 0
                 self.sensor.simulate_clear_path()
@@ -98,7 +87,6 @@ class RunawayAlarmClock:
                 print("\nWaiting for the next alarm schedule... (Simulation stopping to avoid infinite loop)")
                 break
 
-# Instantiate and launch the clock program
 if __name__ == "__main__":
     clock = RunawayAlarmClock()
     clock.run()
